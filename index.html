@@ -4,8 +4,8 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#121014">
-<title>Mafia — 10 Player Game</title>
-<meta name="description" content="A simple same-room Mafia game for 10 players: 2 Mafia, 1 Police, 1 Doctor, 6 Civilians. One phone, no moderator needed.">
+<title>Mafia — 5 to 10 Player Game</title>
+<meta name="description" content="A simple same-room Mafia game for 5 to 10 players: 1-2 Mafia, 1 Police, 1 Doctor, rest Civilians. Everyone joins from their own phone with a room code, or play pass-and-play on one phone. No moderator needed.">
 <style>
   :root{
     --bg:#121014; --card:#1e1a22; --card2:#28222f; --text:#f5f0ea; --muted:#b8aeb8;
@@ -79,18 +79,37 @@
   .mafia{color:var(--red)} .police{color:var(--blue)} .doctor{color:var(--green)} .civilian{color:var(--gold)}
   .footer{text-align:center;color:var(--muted);font-size:14px;margin-top:22px;line-height:1.6}
   .hidden{display:none !important}
+  .room-code{font-size:52px;font-weight:900;letter-spacing:10px;text-align:center;margin:6px 0;color:var(--gold)}
+  input.code-input{text-transform:uppercase;letter-spacing:6px;font-weight:900;font-size:24px;text-align:center}
+  .lobby-list{margin:12px 0;padding:0;list-style:none}
+  .lobby-list li{display:flex;align-items:center;gap:10px;background:var(--card2);border:1px solid var(--border);border-radius:12px;padding:12px 14px;margin:8px 0;font-size:17px;font-weight:600}
+  .dot-on{width:11px;height:11px;border-radius:50%;background:var(--green);flex:0 0 auto}
+  .dot-off{width:11px;height:11px;border-radius:50%;background:#6b6274;flex:0 0 auto}
+  .lobby-list .spacer{flex:1}
+  .mini-btn{background:none;border:1px solid var(--border);color:var(--muted);border-radius:9px;padding:6px 10px;font-size:13px;font-weight:700;cursor:pointer}
+  .status{text-align:center;color:var(--muted);min-height:24px}
   @media (max-width:380px){ h1{font-size:36px} .timer{font-size:60px} }
 </style>
 </head>
 <body>
 <main id="app" aria-live="polite"></main>
 
+<script src="peerjs.min.js"></script>
 <script>
 "use strict";
 
 /* ---------- Game setup ---------- */
-const ROLE_DECK = ["Mafia","Mafia","Police","Doctor",
-                   "Civilian","Civilian","Civilian","Civilian","Civilian","Civilian"];
+/* Roles scale with group size (5-10 players):
+   5-6 players: 1 Mafia · 7-10 players: 2 Mafia · always 1 Police + 1 Doctor */
+function roleDeckFor(count){
+  const mafia = count >= 7 ? 2 : 1;
+  const deck = [];
+  for(let i = 0; i < mafia; i++) deck.push("Mafia");
+  deck.push("Police", "Doctor");
+  while(deck.length < count) deck.push("Civilian");
+  return deck;
+}
+const ROLE_DECK = roleDeckFor(10);
 const ROLE_INFO = {
   Mafia:    { emoji:"🕴️", cls:"mafia",    text:"Each night, secretly choose 1 person to eliminate. During the day, blend in and don't get caught." },
   Police:   { emoji:"🕵️", cls:"police",   text:"Each night, secretly check 1 person. The app will tell you: Mafia or Not Mafia." },
@@ -125,28 +144,28 @@ const aliveMafia = () => alive().filter(p => p.role === "Mafia");
 const byName = name => state.players.find(p => p.name === name);
 
 /* ---------- Home / setup ---------- */
-function showHome(prefill){
+function showPassHome(prefill){
   stopTimer();
   const names = prefill || Array.from({length:10}, (_,i) => "Player " + (i+1));
   app.innerHTML = `
     <h1>MAFIA<span class="dot">.</span></h1>
-    <p class="tagline">10 players · same room · one phone</p>
+    <p class="tagline">5–10 players · same room · one phone</p>
 
     <div class="roles">
-      <div class="role-chip"><b>🕴️ × 2</b><span>Mafia</span></div>
+      <div class="role-chip"><b>🕴️ × 1–2</b><span>Mafia</span></div>
       <div class="role-chip"><b>🕵️ × 1</b><span>Police</span></div>
       <div class="role-chip"><b>🩺 × 1</b><span>Doctor</span></div>
-      <div class="role-chip"><b>🧑 × 6</b><span>Civilians</span></div>
+      <div class="role-chip"><b>🧑 × rest</b><span>Civilians</span></div>
     </div>
 
     <div class="card">
       <h2>How to play</h2>
       <ol class="simple">
-        <li>Enter all 10 names. Tap <b>Start</b>.</li>
+        <li>Enter 5–10 names (leave extra boxes blank). Tap <b>Start</b>.</li>
         <li>Pass the phone around. Each person secretly sees their role.</li>
         <li><b>Night:</b> everyone closes their eyes. The app calls the Mafia, Doctor, then Police — each takes the phone and picks in secret.</li>
         <li><b>Day:</b> discuss, then vote 1 person out.</li>
-        <li>Town wins when both Mafia are out. Mafia wins when they equal everyone else left.</li>
+        <li>Town wins when all Mafia are out. Mafia wins when they equal everyone else left.</li>
       </ol>
       <div class="toggle-row">
         <p><b>🔊 Voice narrator</b><br><span class="muted">Reads the night steps out loud, so no moderator is needed.</span></p>
@@ -163,18 +182,20 @@ function showHome(prefill){
       <p class="error" id="setup-error"></p>
       <button class="btn" id="start-btn">Start game 🎲</button>
       <button class="btn secondary" id="share-btn">Share this game link</button>
+      <button class="btn secondary" id="back-btn">← Back: everyone on their own phone</button>
     </div>
     <p class="footer">Anyone can open this page and start their own game.<br>Only one phone is needed per game.</p>`;
 
   document.getElementById("narrator").addEventListener("change", e => { narratorOn = e.target.checked; });
   document.getElementById("start-btn").addEventListener("click", startGame);
   document.getElementById("share-btn").addEventListener("click", shareLink);
+  document.getElementById("back-btn").addEventListener("click", showHome);
 }
 
 async function shareLink(){
   const url = location.href.split("#")[0];
   try{
-    if(navigator.share){ await navigator.share({ title:"Mafia — 10 Player Game", text:"Play Mafia with us:", url }); return; }
+    if(navigator.share){ await navigator.share({ title:"Mafia — 5 to 10 Player Game", text:"Play Mafia with us:", url }); return; }
     throw new Error("no share sheet");
   }catch(e){
     try{ await navigator.clipboard.writeText(url); alert("Link copied:\n" + url); }
@@ -183,13 +204,14 @@ async function shareLink(){
 }
 
 function startGame(){
-  const names = Array.from({length:10}, (_,i) => document.getElementById("name-"+i).value.trim());
+  const names = Array.from({length:10}, (_,i) => document.getElementById("name-"+i).value.trim())
+    .filter(n => n);
   const err = document.getElementById("setup-error");
-  if(names.some(n => !n)){ err.textContent = "Please enter a name for all 10 players."; return; }
+  if(names.length < 5){ err.textContent = "You need at least 5 players (maximum 10)."; return; }
   const lower = names.map(n => n.toLowerCase());
-  if(new Set(lower).size !== 10){ err.textContent = "Names must all be different — add a last initial if needed."; return; }
+  if(new Set(lower).size !== names.length){ err.textContent = "Names must all be different — add a last initial if needed."; return; }
 
-  const roles = shuffle(ROLE_DECK);
+  const roles = shuffle(roleDeckFor(names.length));
   state = {
     players: names.map((name,i) => ({ name, role: roles[i], alive: true })),
     round: 1,
@@ -205,7 +227,7 @@ function showRevealIntro(){
   const p = state.players[state.revealIndex];
   app.innerHTML = `
     <div class="card center" style="margin-top:40px">
-      <span class="pill">Secret roles · ${state.revealIndex+1} of 10</span>
+      <span class="pill">Secret roles · ${state.revealIndex+1} of ${state.players.length}</span>
       <div class="big-emoji">📱</div>
       <h2>Pass the phone to<br>${esc(p.name)}</h2>
       <p class="muted">Nobody else look at the screen.</p>
@@ -222,7 +244,7 @@ function showRole(){
     const partner = state.players.find(x => x.role === "Mafia" && x.name !== p.name);
     extra = `<p><b>Your Mafia partner is ${esc(partner.name)}.</b></p>`;
   }
-  const last = state.revealIndex === 9;
+  const last = state.revealIndex === state.players.length - 1;
   app.innerHTML = `
     <div class="card role-card" style="margin-top:40px">
       <p class="muted" style="margin:0">${esc(p.name)}, you are</p>
@@ -234,7 +256,7 @@ function showRole(){
     </div>`;
   document.getElementById("hide-btn").addEventListener("click", () => {
     state.revealIndex++;
-    if(state.revealIndex < 10) showRevealIntro();
+    if(state.revealIndex < state.players.length) showRevealIntro();
     else showNightIntro();
   });
 }
@@ -498,18 +520,18 @@ function showGameOver(winner){
     </div>`;
   document.getElementById("again-btn").addEventListener("click", () => {
     const names = state.players.map(p => p.name);
-    const roles = shuffle(ROLE_DECK);
+    const roles = shuffle(roleDeckFor(names.length));
     state = {
       players: names.map((name,i) => ({ name, role: roles[i], alive: true })),
       round: 1, revealIndex: 0, night: {}, log: []
     };
     showRevealIntro();
   });
-  document.getElementById("new-btn").addEventListener("click", () => showHome(state.players.map(p => p.name)));
+  document.getElementById("new-btn").addEventListener("click", () => showPassHome(state.players.map(p => p.name)));
   document.getElementById("share-btn").addEventListener("click", shareLink);
 }
 
-showHome();
 </script>
+<script src="multiplayer.js"></script>
 </body>
 </html>

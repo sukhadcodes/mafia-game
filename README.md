@@ -1,22 +1,27 @@
-# Mafia — 10 Player Game
+# Mafia — 5 to 10 Player Game
 
-A simple same-room Mafia game. Everyone is in one room, one phone runs the game, and no moderator is needed — the app narrates each step.
+A simple same-room Mafia game. Everyone joins from their own phone with a room code — no login, nothing to install, no moderator needed. (There's also a one-phone pass-and-play mode.)
 
 **Play:** https://sukhadcodes.github.io/mafia-game/
 
-## Roles
+## Roles (scale with group size)
 
-- 🕴️ **2 Mafia** — secretly eliminate 1 person each night
+- 🕴️ **Mafia** — 2 with 7–10 players, 1 with 5–6 players. Secretly eliminate 1 person each night.
 - 🕵️ **1 Police** — secretly check 1 person each night (Mafia or Not Mafia)
 - 🩺 **1 Doctor** — secretly save 1 person each night
-- 🧑 **6 Civilians** — discuss and vote
+- 🧑 **Civilians** — everyone else. Discuss and vote.
 
-## How to play
+## How to play (everyone on their own phone)
 
-1. Enter all 10 names and tap **Start**.
-2. Pass the phone around — each person secretly sees their role. The Mafia also see who their partner is.
-3. **Night:** everyone closes their eyes. The voice narrator calls the Mafia, then the Doctor, then the Police. Each takes the phone and picks in secret.
-4. **Day:** the app announces who was eliminated (or that the Doctor made a save). Discuss for 3 minutes, then vote 1 person out. Their role is revealed.
-5. Town wins when both Mafia are out. Mafia wins when they equal everyone else left.
+1. One person opens the link, taps **Create a room**, and shares the 5-letter code or join link.
+2. Everyone else opens the link, taps **Join a room**, and enters the code. 5–10 players total.
+3. When everyone's in, the host taps **Start**. Each role appears only on that player's phone; the Mafia also see who their partner is.
+4. **Night:** Mafia, Doctor and Police secretly pick on their own phones. Civilians just wait.
+5. **Day:** the app announces who was eliminated (or that the Doctor made a save). Discuss for 3 minutes, then everyone secretly votes on their own phone. Most votes is out; a tie means nobody.
+6. Town wins when all Mafia are out. Mafia wins when they equal everyone else left.
 
-Anyone can open the link above and start their own game — no login, nothing to install.
+Notes:
+
+- The host's phone runs the game, so the host should keep the page open until the end.
+- If your connection drops, reopen the link and join again with the same name and code — you'll get your role back.
+- Under the hood it's peer-to-peer (WebRTC via [PeerJS](https://peerjs.com), MIT-licensed — see `PEERJS-LICENSE.txt`), so it works on static GitHub Pages with no server. Roles are only ever sent to the phone they belong to.
