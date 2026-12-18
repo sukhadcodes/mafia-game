@@ -1,0 +1,515 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#121014">
+<title>Mafia — 10 Player Game</title>
+<meta name="description" content="A simple same-room Mafia game for 10 players: 2 Mafia, 1 Police, 1 Doctor, 6 Civilians. One phone, no moderator needed.">
+<style>
+  :root{
+    --bg:#121014; --card:#1e1a22; --card2:#28222f; --text:#f5f0ea; --muted:#b8aeb8;
+    --red:#e63946; --red-dark:#b91c2e; --gold:#f4c95d; --green:#4cc38a; --blue:#5aa9e6;
+    --border:#3a3342; --radius:18px;
+  }
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent}
+  html,body{margin:0;padding:0}
+  body{
+    background:radial-gradient(1200px 600px at 50% -10%, #2b1d2e 0%, var(--bg) 55%);
+    color:var(--text); font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    min-height:100dvh; padding:20px 16px calc(28px + env(safe-area-inset-bottom));
+  }
+  main{max-width:560px;margin:0 auto}
+  h1{font-size:44px;letter-spacing:6px;margin:10px 0 2px;text-align:center;font-weight:900}
+  h1 .dot{color:var(--red)}
+  .tagline{text-align:center;color:var(--muted);margin:0 0 18px;font-size:16px}
+  h2{font-size:28px;margin:6px 0 8px;line-height:1.2}
+  p{line-height:1.5}
+  .muted{color:var(--muted)}
+  .card{background:var(--card);border:1px solid var(--border);border-radius:var(--radius);padding:20px;margin:14px 0}
+  .roles{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:14px 0}
+  .role-chip{background:var(--card2);border:1px solid var(--border);border-radius:14px;padding:12px;text-align:center}
+  .role-chip b{display:block;font-size:22px}
+  .role-chip span{color:var(--muted);font-size:14px}
+  ol.simple{margin:8px 0;padding-left:22px;line-height:1.7;font-size:16px}
+  label.name-row{display:flex;align-items:center;gap:10px;margin:8px 0}
+  label.name-row span{width:26px;text-align:right;color:var(--muted);font-weight:700}
+  input[type=text]{
+    flex:1;min-width:0;background:var(--card2);border:1px solid var(--border);color:var(--text);
+    border-radius:12px;padding:13px 14px;font-size:17px;outline:none;
+  }
+  input[type=text]:focus{border-color:var(--red)}
+  .btn{
+    display:block;width:100%;border:0;border-radius:14px;padding:16px 18px;margin:10px 0;
+    font-size:18px;font-weight:800;cursor:pointer;text-align:center;text-decoration:none;
+    background:var(--red);color:#fff;
+  }
+  .btn:active{transform:scale(.99)}
+  .btn.secondary{background:var(--card2);color:var(--text);border:1px solid var(--border)}
+  .btn.gold{background:var(--gold);color:#241a05}
+  .btn:disabled{opacity:.45;cursor:not-allowed}
+  .btn-row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .btn-row .btn{margin:10px 0}
+  .toggle-row{display:flex;justify-content:space-between;align-items:center;gap:14px;padding:6px 0}
+  .toggle-row p{margin:0}
+  .switch{position:relative;width:56px;height:32px;flex:0 0 auto}
+  .switch input{opacity:0;width:0;height:0}
+  .slider{position:absolute;inset:0;background:var(--card2);border:1px solid var(--border);border-radius:99px;transition:.2s;cursor:pointer}
+  .slider:before{content:"";position:absolute;width:24px;height:24px;left:3px;top:3px;background:var(--muted);border-radius:50%;transition:.2s}
+  .switch input:checked + .slider{background:var(--red-dark)}
+  .switch input:checked + .slider:before{transform:translateX(24px);background:#fff}
+  .big-emoji{font-size:72px;text-align:center;line-height:1.1;margin:10px 0}
+  .center{text-align:center}
+  .pill{display:inline-block;padding:5px 12px;border-radius:99px;background:var(--card2);border:1px solid var(--border);color:var(--muted);font-size:13px;font-weight:700;letter-spacing:1px;text-transform:uppercase}
+  .player-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:16px 0}
+  .player-btn{
+    background:var(--card2);border:2px solid var(--border);color:var(--text);border-radius:14px;
+    padding:16px 10px;font-size:17px;font-weight:700;cursor:pointer;word-break:break-word;
+  }
+  .player-btn.selected{border-color:var(--red);background:#3a1d24}
+  .player-btn:disabled{opacity:.35;cursor:not-allowed;text-decoration:line-through}
+  .alive-list{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+  .alive-chip{background:var(--card2);border:1px solid var(--border);border-radius:99px;padding:7px 13px;font-size:15px}
+  .alive-chip.dead{opacity:.4;text-decoration:line-through}
+  .timer{font-size:76px;font-weight:900;text-align:center;font-variant-numeric:tabular-nums;margin:8px 0}
+  .log{margin:8px 0;padding-left:20px;line-height:1.7;color:var(--muted)}
+  .error{color:#ff8a94;font-weight:700;min-height:24px}
+  .role-card{text-align:center;padding:28px 20px}
+  .role-name{font-size:40px;font-weight:900;letter-spacing:2px;margin:4px 0}
+  .mafia{color:var(--red)} .police{color:var(--blue)} .doctor{color:var(--green)} .civilian{color:var(--gold)}
+  .footer{text-align:center;color:var(--muted);font-size:14px;margin-top:22px;line-height:1.6}
+  .hidden{display:none !important}
+  @media (max-width:380px){ h1{font-size:36px} .timer{font-size:60px} }
+</style>
+</head>
+<body>
+<main id="app" aria-live="polite"></main>
+
+<script>
+"use strict";
+
+/* ---------- Game setup ---------- */
+const ROLE_DECK = ["Mafia","Mafia","Police","Doctor",
+                   "Civilian","Civilian","Civilian","Civilian","Civilian","Civilian"];
+const ROLE_INFO = {
+  Mafia:    { emoji:"🕴️", cls:"mafia",    text:"Each night, secretly choose 1 person to eliminate. During the day, blend in and don't get caught." },
+  Police:   { emoji:"🕵️", cls:"police",   text:"Each night, secretly check 1 person. The app will tell you: Mafia or Not Mafia." },
+  Doctor:   { emoji:"🩺", cls:"doctor",   text:"Each night, secretly save 1 person. If the Mafia chose them, they survive. You may save yourself." },
+  Civilian: { emoji:"🧑", cls:"civilian", text:"You have no night power. Discuss, find the Mafia, and vote them out during the day." }
+};
+
+let state = null;
+let narratorOn = true;
+let timerId = null;
+
+const app = document.getElementById("app");
+const esc = s => s.replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+function speak(text){
+  if(!narratorOn || !("speechSynthesis" in window)) return;
+  try{
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    u.rate = 0.95;
+    speechSynthesis.speak(u);
+  }catch(e){ /* narrator is optional */ }
+}
+function stopTimer(){ if(timerId){ clearInterval(timerId); timerId = null; } }
+function shuffle(a){
+  a = a.slice();
+  for(let i=a.length-1;i>0;i--){ const j = Math.floor(Math.random()*(i+1)); [a[i],a[j]]=[a[j],a[i]]; }
+  return a;
+}
+const alive = () => state.players.filter(p => p.alive);
+const aliveMafia = () => alive().filter(p => p.role === "Mafia");
+const byName = name => state.players.find(p => p.name === name);
+
+/* ---------- Home / setup ---------- */
+function showHome(prefill){
+  stopTimer();
+  const names = prefill || Array.from({length:10}, (_,i) => "Player " + (i+1));
+  app.innerHTML = `
+    <h1>MAFIA<span class="dot">.</span></h1>
+    <p class="tagline">10 players · same room · one phone</p>
+
+    <div class="roles">
+      <div class="role-chip"><b>🕴️ × 2</b><span>Mafia</span></div>
+      <div class="role-chip"><b>🕵️ × 1</b><span>Police</span></div>
+      <div class="role-chip"><b>🩺 × 1</b><span>Doctor</span></div>
+      <div class="role-chip"><b>🧑 × 6</b><span>Civilians</span></div>
+    </div>
+
+    <div class="card">
+      <h2>How to play</h2>
+      <ol class="simple">
+        <li>Enter all 10 names. Tap <b>Start</b>.</li>
+        <li>Pass the phone around. Each person secretly sees their role.</li>
+        <li><b>Night:</b> everyone closes their eyes. The app calls the Mafia, Doctor, then Police — each takes the phone and picks in secret.</li>
+        <li><b>Day:</b> discuss, then vote 1 person out.</li>
+        <li>Town wins when both Mafia are out. Mafia wins when they equal everyone else left.</li>
+      </ol>
+      <div class="toggle-row">
+        <p><b>🔊 Voice narrator</b><br><span class="muted">Reads the night steps out loud, so no moderator is needed.</span></p>
+        <label class="switch"><input type="checkbox" id="narrator" ${narratorOn ? "checked" : ""}><span class="slider"></span></label>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Players</h2>
+      ${names.map((n,i)=>`
+        <label class="name-row"><span>${i+1}</span>
+          <input type="text" id="name-${i}" value="${esc(n)}" maxlength="24" autocomplete="off" placeholder="Player ${i+1}">
+        </label>`).join("")}
+      <p class="error" id="setup-error"></p>
+      <button class="btn" id="start-btn">Start game 🎲</button>
+      <button class="btn secondary" id="share-btn">Share this game link</button>
+    </div>
+    <p class="footer">Anyone can open this page and start their own game.<br>Only one phone is needed per game.</p>`;
+
+  document.getElementById("narrator").addEventListener("change", e => { narratorOn = e.target.checked; });
+  document.getElementById("start-btn").addEventListener("click", startGame);
+  document.getElementById("share-btn").addEventListener("click", shareLink);
+}
+
+async function shareLink(){
+  const url = location.href.split("#")[0];
+  try{
+    if(navigator.share){ await navigator.share({ title:"Mafia — 10 Player Game", text:"Play Mafia with us:", url }); return; }
+    throw new Error("no share sheet");
+  }catch(e){
+    try{ await navigator.clipboard.writeText(url); alert("Link copied:\n" + url); }
+    catch(_){ prompt("Copy this link:", url); }
+  }
+}
+
+function startGame(){
+  const names = Array.from({length:10}, (_,i) => document.getElementById("name-"+i).value.trim());
+  const err = document.getElementById("setup-error");
+  if(names.some(n => !n)){ err.textContent = "Please enter a name for all 10 players."; return; }
+  const lower = names.map(n => n.toLowerCase());
+  if(new Set(lower).size !== 10){ err.textContent = "Names must all be different — add a last initial if needed."; return; }
+
+  const roles = shuffle(ROLE_DECK);
+  state = {
+    players: names.map((name,i) => ({ name, role: roles[i], alive: true })),
+    round: 1,
+    revealIndex: 0,
+    night: {},
+    log: []
+  };
+  showRevealIntro();
+}
+
+/* ---------- Secret role reveal ---------- */
+function showRevealIntro(){
+  const p = state.players[state.revealIndex];
+  app.innerHTML = `
+    <div class="card center" style="margin-top:40px">
+      <span class="pill">Secret roles · ${state.revealIndex+1} of 10</span>
+      <div class="big-emoji">📱</div>
+      <h2>Pass the phone to<br>${esc(p.name)}</h2>
+      <p class="muted">Nobody else look at the screen.</p>
+      <button class="btn" id="reveal-btn">I am ${esc(p.name)} — show my role</button>
+    </div>`;
+  document.getElementById("reveal-btn").addEventListener("click", showRole);
+}
+
+function showRole(){
+  const p = state.players[state.revealIndex];
+  const info = ROLE_INFO[p.role];
+  let extra = "";
+  if(p.role === "Mafia"){
+    const partner = state.players.find(x => x.role === "Mafia" && x.name !== p.name);
+    extra = `<p><b>Your Mafia partner is ${esc(partner.name)}.</b></p>`;
+  }
+  const last = state.revealIndex === 9;
+  app.innerHTML = `
+    <div class="card role-card" style="margin-top:40px">
+      <p class="muted" style="margin:0">${esc(p.name)}, you are</p>
+      <div class="big-emoji">${info.emoji}</div>
+      <div class="role-name ${info.cls}">${p.role.toUpperCase()}</div>
+      <p>${info.text}</p>
+      ${extra}
+      <button class="btn" id="hide-btn">${last ? "Hide — start Night 1 🌙" : "Hide & pass the phone"}</button>
+    </div>`;
+  document.getElementById("hide-btn").addEventListener("click", () => {
+    state.revealIndex++;
+    if(state.revealIndex < 10) showRevealIntro();
+    else showNightIntro();
+  });
+}
+
+/* ---------- Night ---------- */
+function showNightIntro(){
+  state.night = {};
+  app.innerHTML = `
+    <div class="card center" style="margin-top:40px">
+      <span class="pill">Night ${state.round}</span>
+      <div class="big-emoji">🌙</div>
+      <h2>Everyone, close your eyes</h2>
+      <p class="muted">Put the phone in the middle. The narrator will call each role. Only open your eyes when your role is called.</p>
+      <button class="btn" id="night-btn">Eyes closed — begin</button>
+      ${aliveListHtml()}
+    </div>`;
+  document.getElementById("night-btn").addEventListener("click", () => {
+    speak(`Night ${state.round}. Everyone, close your eyes. Mafia, wake up and take the phone.`);
+    showPick({
+      title:"🕴️ Mafia, wake up",
+      prompt:"Choose 1 person to eliminate tonight.",
+      candidates: alive().filter(p => p.role !== "Mafia"),
+      onPick: name => { state.night.mafiaTarget = name; afterMafia(); }
+    });
+  });
+}
+
+function afterMafia(){
+  const doctor = alive().find(p => p.role === "Doctor");
+  if(doctor){
+    speak("Mafia, close your eyes. Doctor, wake up and take the phone.");
+    showPick({
+      title:"🩺 Doctor, wake up",
+      prompt:"Choose 1 person to save tonight.",
+      candidates: alive(),
+      onPick: name => { state.night.doctorSave = name; afterDoctor(true); }
+    });
+  } else afterDoctor(false);
+}
+
+function afterDoctor(doctorWoke){
+  const police = alive().find(p => p.role === "Police");
+  if(police){
+    speak((doctorWoke ? "Doctor" : "Mafia") + ", close your eyes. Police, wake up and take the phone.");
+    showPick({
+      title:"🕵️ Police, wake up",
+      prompt:"Choose 1 person to check.",
+      candidates: alive().filter(p => p.name !== police.name),
+      onPick: name => showPoliceResult(name)
+    });
+  } else showDawn();
+}
+
+function showPoliceResult(name){
+  const isMafia = byName(name).role === "Mafia";
+  app.innerHTML = `
+    <div class="card center" style="margin-top:40px">
+      <span class="pill">Police only</span>
+      <div class="big-emoji">${isMafia ? "🕴️" : "✅"}</div>
+      <h2>${esc(name)} is<br><span class="${isMafia ? "mafia" : "doctor"}">${isMafia ? "MAFIA" : "NOT Mafia"}</span></h2>
+      <p class="muted">Remember this. Don't show anyone.</p>
+      <button class="btn" id="dawn-btn">Hide — everyone wake up ☀️</button>
+    </div>`;
+  document.getElementById("dawn-btn").addEventListener("click", showDawn);
+}
+
+/* Generic secret pick screen: tap a name, then confirm. */
+function showPick({title, prompt, candidates, onPick}){
+  let selected = null;
+  app.innerHTML = `
+    <div class="card" style="margin-top:24px">
+      <h2 class="center">${title}</h2>
+      <p class="center muted">${prompt}</p>
+      <div class="player-grid">
+        ${candidates.map(p => `<button class="player-btn" data-name="${esc(p.name)}">${esc(p.name)}</button>`).join("")}
+      </div>
+      <button class="btn" id="confirm-btn" disabled>Pick someone first</button>
+    </div>`;
+  const confirmBtn = document.getElementById("confirm-btn");
+  app.querySelectorAll(".player-btn").forEach(btn => {
+    btn.addEventListener("click", () => {
+      app.querySelectorAll(".player-btn").forEach(b => b.classList.remove("selected"));
+      btn.classList.add("selected");
+      selected = btn.dataset.name;
+      confirmBtn.disabled = false;
+      confirmBtn.textContent = "Confirm: " + selected;
+    });
+  });
+  confirmBtn.addEventListener("click", () => { if(selected) onPick(selected); });
+}
+
+/* ---------- Dawn / day ---------- */
+function showDawn(){
+  const target = state.night.mafiaTarget;
+  const saved = target && state.night.doctorSave === target;
+  let headline, detail;
+  if(target && !saved){
+    const victim = byName(target);
+    victim.alive = false;
+    headline = `${esc(target)} was eliminated 😵`;
+    detail = `${esc(target)} was a <b>${victim.role}</b>.`;
+    state.log.push(`Night ${state.round}: ${target} (${victim.role}) was eliminated.`);
+    speak(`Everyone, wake up. ${target} was eliminated in the night.`);
+  } else {
+    headline = "Nobody died 🎉";
+    detail = "The Doctor saved the Mafia's target.";
+    state.log.push(`Night ${state.round}: nobody died — the Doctor saved the target.`);
+    speak("Everyone, wake up. Nobody died last night. The doctor made a save.");
+  }
+  const winner = checkWinner();
+  app.innerHTML = `
+    <div class="card center" style="margin-top:32px">
+      <span class="pill">Day ${state.round}</span>
+      <div class="big-emoji">☀️</div>
+      <h2>${headline}</h2>
+      <p>${detail}</p>
+      <p class="muted">${alive().length} players left · ${aliveMafia().length} Mafia still hiding</p>
+      ${aliveListHtml()}
+      <button class="btn" id="day-btn">${winner ? "See the result 🏆" : "Start discussion 💬"}</button>
+    </div>`;
+  document.getElementById("day-btn").addEventListener("click", () => winner ? showGameOver(winner) : showDiscussion());
+}
+
+function aliveListHtml(){
+  return `<div class="alive-list" style="justify-content:center">
+    ${state.players.map(p => `<span class="alive-chip ${p.alive ? "" : "dead"}">${esc(p.name)}</span>`).join("")}
+  </div>`;
+}
+
+function showDiscussion(){
+  let seconds = 180, running = true;
+  app.innerHTML = `
+    <div class="card center" style="margin-top:24px">
+      <span class="pill">Day ${state.round} · Discussion</span>
+      <div class="timer" id="timer">3:00</div>
+      <p class="muted">Talk it out. Who is acting suspicious?</p>
+      ${aliveListHtml()}
+      <div class="btn-row">
+        <button class="btn secondary" id="pause-btn">Pause</button>
+        <button class="btn secondary" id="add-btn">+30 sec</button>
+      </div>
+      <button class="btn" id="vote-btn">Vote someone out 🗳️</button>
+    </div>`;
+  speak("Discuss. You have three minutes, then vote.");
+  const timerEl = document.getElementById("timer");
+  const render = () => { timerEl.textContent = Math.floor(seconds/60) + ":" + String(seconds%60).padStart(2,"0"); };
+  render();
+  stopTimer();
+  timerId = setInterval(() => {
+    if(!running) return;
+    seconds--;
+    if(seconds <= 0){
+      seconds = 0; render(); stopTimer();
+      if(navigator.vibrate) navigator.vibrate([200,100,200]);
+      speak("Time is up. Vote now.");
+      return;
+    }
+    render();
+  }, 1000);
+  document.getElementById("pause-btn").addEventListener("click", e => {
+    running = !running;
+    e.target.textContent = running ? "Pause" : "Resume";
+  });
+  document.getElementById("add-btn").addEventListener("click", () => { seconds += 30; render(); });
+  document.getElementById("vote-btn").addEventListener("click", () => { stopTimer(); showVote(); });
+}
+
+function showVote(){
+  let selected = null;
+  app.innerHTML = `
+    <div class="card" style="margin-top:24px">
+      <h2 class="center">🗳️ Who is voted out?</h2>
+      <p class="center muted">The group decides together, then tap their name.</p>
+      <div class="player-grid">
+        ${alive().map(p => `<button class="player-btn" data-name="${esc(p.name)}">${esc(p.name)}</button>`).join("")}
+      </div>
+      <button class="btn" id="confirm-btn" disabled>Pick someone first</button>
+      <button class="btn secondary" id="skip-btn">No elimination today</button>
+    </div>`;
+  const confirmBtn = document.getElementById("confirm-btn");
+  app.querySelectorAll(".player-btn").forEach(btn => {
+    btn.addEventListener("click", () => {
+      app.querySelectorAll(".player-btn").forEach(b => b.classList.remove("selected"));
+      btn.classList.add("selected");
+      selected = btn.dataset.name;
+      confirmBtn.disabled = false;
+      confirmBtn.textContent = "Vote out " + selected;
+    });
+  });
+  confirmBtn.addEventListener("click", () => { if(selected) eliminateByVote(selected); });
+  document.getElementById("skip-btn").addEventListener("click", () => {
+    state.log.push(`Day ${state.round}: the group voted out nobody.`);
+    nextRound("Nobody was voted out today.");
+  });
+}
+
+function eliminateByVote(name){
+  const p = byName(name);
+  p.alive = false;
+  state.log.push(`Day ${state.round}: ${name} (${p.role}) was voted out.`);
+  const winner = checkWinner();
+  const wasMafia = p.role === "Mafia";
+  speak(`${name} was voted out. ${name} was ${wasMafia ? "Mafia" : "not Mafia"}.`);
+  app.innerHTML = `
+    <div class="card center" style="margin-top:32px">
+      <div class="big-emoji">${ROLE_INFO[p.role].emoji}</div>
+      <h2>${esc(name)} is out</h2>
+      <p>${esc(name)} was a <b class="${ROLE_INFO[p.role].cls}">${p.role}</b>.${wasMafia ? " Great catch! 🎯" : ""}</p>
+      <p class="muted">${alive().length} players left · ${aliveMafia().length} Mafia still hiding</p>
+      ${aliveListHtml()}
+      <button class="btn" id="next-btn">${winner ? "See the result 🏆" : "Start Night " + (state.round+1) + " 🌙"}</button>
+    </div>`;
+  document.getElementById("next-btn").addEventListener("click", () => winner ? showGameOver(winner) : nextRound());
+}
+
+function nextRound(message){
+  state.round++;
+  if(message){
+    app.innerHTML = `
+      <div class="card center" style="margin-top:40px">
+        <div class="big-emoji">🌙</div>
+        <h2>${esc(message)}</h2>
+        ${aliveListHtml()}
+        <button class="btn" id="next-btn">Start Night ${state.round}</button>
+      </div>`;
+    document.getElementById("next-btn").addEventListener("click", showNightIntro);
+  } else {
+    showNightIntro();
+  }
+}
+
+function checkWinner(){
+  const mafia = aliveMafia().length;
+  const others = alive().length - mafia;
+  if(mafia === 0) return "Town";
+  if(mafia >= others) return "Mafia";
+  return null;
+}
+
+/* ---------- Game over ---------- */
+function showGameOver(winner){
+  stopTimer();
+  const townWon = winner === "Town";
+  speak(townWon ? "Game over. The town wins!" : "Game over. The Mafia wins!");
+  app.innerHTML = `
+    <div class="card center" style="margin-top:24px">
+      <div class="big-emoji">${townWon ? "🎉" : "🕴️"}</div>
+      <h2>${townWon ? "Town wins!" : "Mafia wins!"}</h2>
+      <p class="muted">${townWon ? "Both Mafia were found." : "The Mafia took over the town."}</p>
+    </div>
+    <div class="card">
+      <h2>Everyone's role</h2>
+      <div class="alive-list">
+        ${state.players.map(p => `<span class="alive-chip ${p.alive ? "" : "dead"}">${ROLE_INFO[p.role].emoji} ${esc(p.name)} — ${p.role}</span>`).join("")}
+      </div>
+      <h2>What happened</h2>
+      <ul class="log">${state.log.map(l => `<li>${esc(l)}</li>`).join("")}</ul>
+      <button class="btn gold" id="again-btn">Play again — same players 🔁</button>
+      <button class="btn secondary" id="new-btn">New players</button>
+      <button class="btn secondary" id="share-btn">Share this game link</button>
+    </div>`;
+  document.getElementById("again-btn").addEventListener("click", () => {
+    const names = state.players.map(p => p.name);
+    const roles = shuffle(ROLE_DECK);
+    state = {
+      players: names.map((name,i) => ({ name, role: roles[i], alive: true })),
+      round: 1, revealIndex: 0, night: {}, log: []
+    };
+    showRevealIntro();
+  });
+  document.getElementById("new-btn").addEventListener("click", () => showHome(state.players.map(p => p.name)));
+  document.getElementById("share-btn").addEventListener("click", shareLink);
+}
+
+showHome();
+</script>
+</body>
+</html>
