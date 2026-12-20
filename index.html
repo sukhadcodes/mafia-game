@@ -76,7 +76,7 @@
   .error{color:#ff8a94;font-weight:700;min-height:24px}
   .role-card{text-align:center;padding:28px 20px}
   .role-name{font-size:40px;font-weight:900;letter-spacing:2px;margin:4px 0}
-  .mafia{color:var(--red)} .police{color:var(--blue)} .doctor{color:var(--green)} .civilian{color:var(--gold)}
+  .mafia{color:var(--red)} .godfather{color:#ff7b8a} .police{color:var(--blue)} .doctor{color:var(--green)} .hunter{color:#e8a04c} .jester{color:#c792ea} .civilian{color:var(--gold)}
   .footer{text-align:center;color:var(--muted);font-size:14px;margin-top:22px;line-height:1.6}
   .hidden{display:none !important}
   .room-code{font-size:52px;font-weight:900;letter-spacing:10px;text-align:center;margin:6px 0;color:var(--gold)}
@@ -100,18 +100,26 @@
 
 /* ---------- Game setup ---------- */
 /* Roles scale with group size (5-10 players):
-   5-6 players: 1 Mafia · 7-10 players: 2 Mafia · always 1 Police + 1 Doctor */
+   5:  Mafia, Police, Doctor, Civilian x2
+   6:  + Hunter
+   7:  Godfather + Mafia, Police, Doctor, Hunter, Civilian x2
+   8:  Godfather + Mafia, Police, Doctor, Hunter, Jester, Civilian x2
+   9-10: same as 8, extra Civilians */
 function roleDeckFor(count){
-  const mafia = count >= 7 ? 2 : 1;
-  const deck = [];
-  for(let i = 0; i < mafia; i++) deck.push("Mafia");
-  deck.push("Police", "Doctor");
+  if(count <= 5) return ["Mafia", "Police", "Doctor", "Civilian", "Civilian"].slice(0, count);
+  if(count === 6) return ["Mafia", "Police", "Doctor", "Hunter", "Civilian", "Civilian"];
+  const deck = ["Godfather", "Mafia", "Police", "Doctor", "Hunter"];
+  if(count >= 8) deck.push("Jester");
   while(deck.length < count) deck.push("Civilian");
   return deck;
 }
+const isMafiaRole = role => role === "Mafia" || role === "Godfather";
 const ROLE_DECK = roleDeckFor(10);
 const ROLE_INFO = {
   Mafia:    { emoji:"🕴️", cls:"mafia",    text:"Each night, secretly choose 1 person to eliminate. During the day, blend in and don't get caught." },
+  Godfather:{ emoji:"🕶️", cls:"godfather",text:"You lead the Mafia. Each night, choose 1 person to eliminate with your partner. The Police cannot detect you — you look innocent." },
+  Hunter:   { emoji:"🏹", cls:"hunter",   text:"If you are eliminated — by the Mafia or by vote — you immediately take 1 other player down with you. Choose wisely." },
+  Jester:   { emoji:"🃏", cls:"jester",   text:"You win alone if the town votes you out. Act suspicious… but not too suspicious. If the Mafia eliminates you, you lose." },
   Police:   { emoji:"🕵️", cls:"police",   text:"Each night, secretly check 1 person. The app will tell you: Mafia or Not Mafia." },
   Doctor:   { emoji:"🩺", cls:"doctor",   text:"Each night, secretly save 1 person. If the Mafia chose them, they survive. You may save yourself." },
   Civilian: { emoji:"🧑", cls:"civilian", text:"You have no night power. Discuss, find the Mafia, and vote them out during the day." }
@@ -140,7 +148,7 @@ function shuffle(a){
   return a;
 }
 const alive = () => state.players.filter(p => p.alive);
-const aliveMafia = () => alive().filter(p => p.role === "Mafia");
+const aliveMafia = () => alive().filter(p => isMafiaRole(p.role));
 const byName = name => state.players.find(p => p.name === name);
 
 /* ---------- Home / setup ---------- */
@@ -152,9 +160,11 @@ function showPassHome(prefill){
     <p class="tagline">5–10 players · same room · one phone</p>
 
     <div class="roles">
-      <div class="role-chip"><b>🕴️ × 1–2</b><span>Mafia</span></div>
+      <div class="role-chip"><b>🕶️🕴️</b><span>Godfather + Mafia</span></div>
       <div class="role-chip"><b>🕵️ × 1</b><span>Police</span></div>
       <div class="role-chip"><b>🩺 × 1</b><span>Doctor</span></div>
+      <div class="role-chip"><b>🏹 × 1</b><span>Hunter</span></div>
+      <div class="role-chip"><b>🃏 × 1</b><span>Jester (8+ players)</span></div>
       <div class="role-chip"><b>🧑 × rest</b><span>Civilians</span></div>
     </div>
 
@@ -165,7 +175,7 @@ function showPassHome(prefill){
         <li>Pass the phone around. Each person secretly sees their role.</li>
         <li><b>Night:</b> everyone closes their eyes. The app calls the Mafia, Doctor, then Police — each takes the phone and picks in secret.</li>
         <li><b>Day:</b> discuss, then vote 1 person out.</li>
-        <li>Town wins when all Mafia are out. Mafia wins when they equal everyone else left.</li>
+        <li>Town wins when all Mafia are out. Mafia wins when they equal everyone else left. Jester wins alone if voted out.</li>
       </ol>
       <div class="toggle-row">
         <p><b>🔊 Voice narrator</b><br><span class="muted">Reads the night steps out loud, so no moderator is needed.</span></p>
@@ -240,8 +250,8 @@ function showRole(){
   const p = state.players[state.revealIndex];
   const info = ROLE_INFO[p.role];
   let extra = "";
-  if(p.role === "Mafia"){
-    const partner = state.players.find(x => x.role === "Mafia" && x.name !== p.name);
+  if(isMafiaRole(p.role)){
+    const partner = state.players.find(x => isMafiaRole(x.role) && x.name !== p.name);
     extra = `<p><b>Your Mafia partner is ${esc(partner.name)}.</b></p>`;
   }
   const last = state.revealIndex === state.players.length - 1;
@@ -278,7 +288,7 @@ function showNightIntro(){
     showPick({
       title:"🕴️ Mafia, wake up",
       prompt:"Choose 1 person to eliminate tonight.",
-      candidates: alive().filter(p => p.role !== "Mafia"),
+      candidates: alive().filter(p => !isMafiaRole(p.role)),
       onPick: name => { state.night.mafiaTarget = name; afterMafia(); }
     });
   });
@@ -366,7 +376,8 @@ function showDawn(){
     state.log.push(`Night ${state.round}: nobody died — the Doctor saved the target.`);
     speak("Everyone, wake up. Nobody died last night. The doctor made a save.");
   }
-  const winner = checkWinner();
+  const hunterDown = target && !saved && byName(target).role === "Hunter";
+  const winner = hunterDown ? null : checkWinner();
   app.innerHTML = `
     <div class="card center" style="margin-top:32px">
       <span class="pill">Day ${state.round}</span>
@@ -375,9 +386,11 @@ function showDawn(){
       <p>${detail}</p>
       <p class="muted">${alive().length} players left · ${aliveMafia().length} Mafia still hiding</p>
       ${aliveListHtml()}
-      <button class="btn" id="day-btn">${winner ? "See the result 🏆" : "Start discussion 💬"}</button>
+      <button class="btn" id="day-btn">${hunterDown ? "🏹 Hunter, take your shot" : winner ? "See the result 🏆" : "Start discussion 💬"}</button>
     </div>`;
-  document.getElementById("day-btn").addEventListener("click", () => winner ? showGameOver(winner) : showDiscussion());
+  document.getElementById("day-btn").addEventListener("click", () =>
+    hunterDown ? showHunterShotPass(target, "discussion") :
+    winner ? showGameOver(winner) : showDiscussion());
 }
 
 function aliveListHtml(){
@@ -457,9 +470,10 @@ function eliminateByVote(name){
   const p = byName(name);
   p.alive = false;
   state.log.push(`Day ${state.round}: ${name} (${p.role}) was voted out.`);
-  const winner = checkWinner();
-  const wasMafia = p.role === "Mafia";
-  speak(`${name} was voted out. ${name} was ${wasMafia ? "Mafia" : "not Mafia"}.`);
+  const hunterDown = p.role === "Hunter";
+  const winner = p.role === "Jester" ? "Jester" : hunterDown ? null : checkWinner();
+  const wasMafia = isMafiaRole(p.role);
+  speak(`${name} was voted out. ${name} was the ${p.role}.`);
   app.innerHTML = `
     <div class="card center" style="margin-top:32px">
       <div class="big-emoji">${ROLE_INFO[p.role].emoji}</div>
@@ -467,9 +481,39 @@ function eliminateByVote(name){
       <p>${esc(name)} was a <b class="${ROLE_INFO[p.role].cls}">${p.role}</b>.${wasMafia ? " Great catch! 🎯" : ""}</p>
       <p class="muted">${alive().length} players left · ${aliveMafia().length} Mafia still hiding</p>
       ${aliveListHtml()}
-      <button class="btn" id="next-btn">${winner ? "See the result 🏆" : "Start Night " + (state.round+1) + " 🌙"}</button>
+      <button class="btn" id="next-btn">${hunterDown ? "🏹 Hunter, take your shot" : winner ? "See the result 🏆" : "Start Night " + (state.round+1) + " 🌙"}</button>
     </div>`;
-  document.getElementById("next-btn").addEventListener("click", () => winner ? showGameOver(winner) : nextRound());
+  document.getElementById("next-btn").addEventListener("click", () =>
+    hunterDown ? showHunterShotPass(name, "nextNight") :
+    winner ? showGameOver(winner) : nextRound());
+}
+
+/* Hunter's revenge shot (pass-and-play): phone goes to the Hunter. */
+function showHunterShotPass(hunterName, after){
+  speak(`${hunterName} was the Hunter. Hunter, choose one player to take down with you.`);
+  showPick({
+    title: "🏹 " + esc(hunterName) + ", take your shot",
+    prompt: "You were eliminated. Choose 1 player to eliminate with you.",
+    candidates: alive(),
+    onPick: targetName => {
+      const victim = byName(targetName);
+      victim.alive = false;
+      state.log.push(`Hunter ${hunterName} shot ${targetName} (${victim.role}).`);
+      const winner = checkWinner();
+      speak(`The Hunter shot ${targetName}. ${targetName} was the ${victim.role}.`);
+      app.innerHTML = `
+        <div class="card center" style="margin-top:32px">
+          <div class="big-emoji">🏹</div>
+          <h2>${esc(targetName)} is down</h2>
+          <p>${esc(targetName)} was a <b class="${ROLE_INFO[victim.role].cls}">${victim.role}</b>.</p>
+          <p class="muted">${alive().length} players left · ${aliveMafia().length} Mafia still hiding</p>
+          ${aliveListHtml()}
+          <button class="btn" id="after-btn">${winner ? "See the result 🏆" : after === "discussion" ? "Start discussion 💬" : "Start Night " + (state.round+1) + " 🌙"}</button>
+        </div>`;
+      document.getElementById("after-btn").addEventListener("click", () =>
+        winner ? showGameOver(winner) : after === "discussion" ? showDiscussion() : nextRound());
+    }
+  });
 }
 
 function nextRound(message){
@@ -500,12 +544,13 @@ function checkWinner(){
 function showGameOver(winner){
   stopTimer();
   const townWon = winner === "Town";
-  speak(townWon ? "Game over. The town wins!" : "Game over. The Mafia wins!");
+  const jesterWon = winner === "Jester";
+  speak(jesterWon ? "Game over. The Jester wins!" : townWon ? "Game over. The town wins!" : "Game over. The Mafia wins!");
   app.innerHTML = `
     <div class="card center" style="margin-top:24px">
-      <div class="big-emoji">${townWon ? "🎉" : "🕴️"}</div>
-      <h2>${townWon ? "Town wins!" : "Mafia wins!"}</h2>
-      <p class="muted">${townWon ? "Both Mafia were found." : "The Mafia took over the town."}</p>
+      <div class="big-emoji">${jesterWon ? "🃏" : townWon ? "🎉" : "🕴️"}</div>
+      <h2>${jesterWon ? "Jester wins!" : townWon ? "Town wins!" : "Mafia wins!"}</h2>
+      <p class="muted">${jesterWon ? "The town voted out the Jester — exactly what they wanted." : townWon ? "All Mafia were found." : "The Mafia took over the town."}</p>
     </div>
     <div class="card">
       <h2>Everyone's role</h2>

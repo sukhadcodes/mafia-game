@@ -64,9 +64,11 @@ function showHome(){
     <p class="tagline">5–10 players · same room · everyone on their own phone</p>
 
     <div class="roles">
-      <div class="role-chip"><b>🕴️ × 1–2</b><span>Mafia</span></div>
+      <div class="role-chip"><b>🕶️🕴️</b><span>Godfather + Mafia</span></div>
       <div class="role-chip"><b>🕵️ × 1</b><span>Police</span></div>
       <div class="role-chip"><b>🩺 × 1</b><span>Doctor</span></div>
+      <div class="role-chip"><b>🏹 × 1</b><span>Hunter</span></div>
+      <div class="role-chip"><b>🃏 × 1</b><span>Jester (8+ players)</span></div>
       <div class="role-chip"><b>🧑 × rest</b><span>Civilians</span></div>
     </div>
 
@@ -75,10 +77,10 @@ function showHome(){
       <ol class="simple">
         <li>One person taps <b>Create a room</b> and shares the code or link.</li>
         <li>Everyone else opens this page, taps <b>Join a room</b>, and enters the code. 5–10 players total.</li>
-        <li>When everyone is in, the host starts. Your role appears only on your phone. (7–10 players: 2 Mafia. 5–6 players: 1 Mafia.)</li>
+        <li>When everyone is in, the host starts. Your role appears only on your phone — tap a role name in the game to see what it does. With 8 players: Godfather, Mafia, Police, Doctor, Hunter, Jester, 2 Civilians.</li>
         <li><b>Night:</b> Mafia, Doctor and Police secretly pick on their own phones.</li>
         <li><b>Day:</b> discuss out loud, then everyone votes on their own phone.</li>
-        <li>Town wins when all Mafia are out. Mafia wins when they equal everyone else left.</li>
+        <li>Town wins when all Mafia are out. Mafia wins when they equal everyone else left. 🃏 Jester wins alone if voted out. 🏹 Hunter takes someone down when eliminated. 🕶️ Godfather looks innocent to the Police.</li>
       </ol>
       <button class="btn" id="create-btn">Create a room 👑</button>
       <button class="btn gold" id="join-btn">Join a room 📱</button>
@@ -180,7 +182,7 @@ function mpCreateRoom(name, attempt){
     isHost: true, code, myName: name, myId: "host-" + mpRandomId(), peer,
     phase: "lobby", round: 1, players: [], conns: {}, ready: new Set(),
     night: {}, votes: {}, log: [], announcement: null, tally: [],
-    winner: null, discussionEndsAt: 0, view: null, intentional: false
+    winner: null, discussionEndsAt: 0, view: null, intentional: false, afterHunter: null
   };
   peer.on("open", () => {
     if(!mp || mp.peer !== peer) return;
@@ -248,8 +250,8 @@ function mpHandleJoin(conn, msg){
 /* Personalized view per phone: you only ever receive your own role
    (plus roles of players who are out, and everyone's at game over). */
 function mpBuildView(p){
-  const mafiaPartner = p.role === "Mafia"
-    ? (mp.players.find(x => x.role === "Mafia" && x.id !== p.id) || {}).name || null
+  const mafiaPartner = isMafiaRole(p.role)
+    ? (mp.players.find(x => isMafiaRole(x.role) && x.id !== p.id) || {}).name || null
     : null;
   return {
     type: "state", phase: mp.phase, round: mp.round, code: mp.code,
@@ -262,7 +264,7 @@ function mpBuildView(p){
     readyCount: mp.ready.size,
     youReady: mp.ready.has(p.id),
     night: {
-      mafiaTarget: p.role === "Mafia" ? (mp.night.mafiaTarget || null) : null,
+      mafiaTarget: isMafiaRole(p.role) ? (mp.night.mafiaTarget || null) : null,
       doctorTarget: p.role === "Doctor" ? (mp.night.doctorSave || null) : null,
       policeResult: p.role === "Police" ? (mp.night.policeResult || null) : null,
       policeAcked: p.role === "Police" ? !!mp.night.policeAcked : false,
@@ -410,9 +412,9 @@ function mpHostAction(playerId, action, target){
       if(mp.ready.size >= mp.players.length) mpBeginNight(); else mpBroadcast();
       break;
     case "mafiaPick": {
-      if(mp.phase !== "night" || !me.alive || me.role !== "Mafia" || mp.night.mafiaTarget) break;
+      if(mp.phase !== "night" || !me.alive || !isMafiaRole(me.role) || mp.night.mafiaTarget) break;
       const t = mpByName(target);
-      if(!t || !t.alive || t.role === "Mafia") break;
+      if(!t || !t.alive || isMafiaRole(t.role)) break;
       mp.night.mafiaTarget = t.name;
       mpMaybeResolveNight();
       break;
@@ -429,7 +431,7 @@ function mpHostAction(playerId, action, target){
       if(mp.phase !== "night" || !me.alive || me.role !== "Police" || mp.night.policeResult) break;
       const t = mpByName(target);
       if(!t || !t.alive || t.id === me.id) break;
-      mp.night.policeResult = { name: t.name, isMafia: t.role === "Mafia" };
+      mp.night.policeResult = { name: t.name, isMafia: t.role === "Mafia" }; // Godfather reads as Not Mafia
       mpBroadcast();
       break;
     }
@@ -469,10 +471,21 @@ function mpHostAction(playerId, action, target){
       mp.round++;
       mpBeginNight();
       break;
+    case "hunterShoot": {
+      if(mp.phase !== "hunter" || me.role !== "Hunter" || me.alive) break;
+      const t = mpByName(target);
+      if(!t || !t.alive) break;
+      t.alive = false;
+      mp.log.push("Hunter " + me.name + " shot " + t.name + " (" + t.role + ").");
+      mp.announcement.detail += " 🏹 The Hunter shot <b>" + esc(t.name) + "</b> (" + t.role + ").";
+      mpFinishHunterPhase();
+      break;
+    }
     case "force":
       if(mp.phase === "role") mpBeginNight();
       else if(mp.phase === "night") mpResolveDawn();
       else if(mp.phase === "vote") mpTallyVotes();
+      else if(mp.phase === "hunter") mpFinishHunterPhase();
       break;
   }
 }
@@ -482,7 +495,7 @@ function mpStartGame(){
   mp.players.forEach((p, i) => { p.role = roles[i]; p.alive = true; });
   mp.phase = "role"; mp.round = 1; mp.ready = new Set();
   mp.night = {}; mp.votes = {}; mp.log = []; mp.announcement = null;
-  mp.tally = []; mp.winner = null;
+  mp.tally = []; mp.winner = null; mp.afterHunter = null;
   mpBroadcast();
 }
 
@@ -508,7 +521,7 @@ function mpMaybeResolveNight(){
 }
 
 function mpCheckWinner(){
-  const mafia = mpAlive().filter(p => p.role === "Mafia").length;
+  const mafia = mpAlive().filter(p => isMafiaRole(p.role)).length;
   const others = mpAlive().length - mafia;
   if(mafia === 0) return "Town";
   if(mafia >= others) return "Mafia";
@@ -533,8 +546,21 @@ function mpResolveDawn(){
     mp.announcement = { title: "Nobody died 🎉", detail: "The Mafia made no move." };
     mp.log.push("Night " + mp.round + ": nobody died.");
   }
+  const hunterDown = targetName && !saved && mpByName(targetName).role === "Hunter";
+  if(hunterDown){
+    mp.afterHunter = "dawn";
+    mp.phase = "hunter";
+  } else {
+    mp.winner = mpCheckWinner();
+    mp.phase = mp.winner ? "gameover" : "dawn";
+  }
+  mpBroadcast();
+}
+
+function mpFinishHunterPhase(){
   mp.winner = mpCheckWinner();
-  mp.phase = mp.winner ? "gameover" : "dawn";
+  mp.phase = mp.winner ? "gameover" : (mp.afterHunter || "dawn");
+  mp.afterHunter = null;
   mpBroadcast();
 }
 
@@ -571,11 +597,19 @@ function mpTallyVotes(){
     victim.alive = false;
     mp.announcement = {
       title: top.name + " is out 🗳️",
-      detail: esc(top.name) + " was a <b>" + victim.role + "</b>." + (victim.role === "Mafia" ? " Great catch! 🎯" : "")
+      detail: esc(top.name) + " was a <b>" + victim.role + "</b>." + (isMafiaRole(victim.role) ? " Great catch! 🎯" : "")
     };
     mp.log.push("Day " + mp.round + ": " + top.name + " (" + victim.role + ") was voted out.");
-    mp.winner = mpCheckWinner();
-    mp.phase = mp.winner ? "gameover" : "voteResult";
+    if(victim.role === "Jester"){
+      mp.winner = "Jester";
+      mp.phase = "gameover";
+    } else if(victim.role === "Hunter"){
+      mp.afterHunter = "voteResult";
+      mp.phase = "hunter";
+    } else {
+      mp.winner = mpCheckWinner();
+      mp.phase = mp.winner ? "gameover" : "voteResult";
+    }
   }
   mpBroadcast();
 }
@@ -618,6 +652,7 @@ function mpRender(){
   if(v.phase === "lobby") return mpRenderLobby(v);
   if(v.phase === "role") return mpRenderRole(v);
   if(v.phase === "night") return mpRenderNight(v);
+  if(v.phase === "hunter") return mpRenderHunter(v);
   if(v.phase === "dawn") return mpRenderDawn(v);
   if(v.phase === "discussion") return mpRenderDiscussion(v);
   if(v.phase === "vote") return mpRenderVote(v);
@@ -705,12 +740,12 @@ function mpRenderNight(v){
   if(!v.you.alive){
     body = `<div class="big-emoji">👻</div><h2>You're out</h2>
       <p class="muted">Spectate quietly — don't give anything away.</p>`;
-  } else if(v.you.role === "Mafia"){
+  } else if(isMafiaRole(v.you.role)){
     if(v.night.mafiaTarget){
       body = `<div class="big-emoji">🕴️</div><h2>Target chosen</h2>
         <p>The Mafia chose <b>${esc(v.night.mafiaTarget)}</b>. Waiting for morning…</p>`;
     } else {
-      body = `<h2>🕴️ Mafia, choose your target</h2>
+      body = `<h2>${v.you.role === "Godfather" ? "🕶️ Godfather" : "🕴️ Mafia"}, choose your target</h2>
         <p class="muted">Either Mafia can confirm for the team.${v.mafiaPartner ? " Your partner is " + esc(v.mafiaPartner) + "." : ""}</p>
         ${mpPickGrid(v.players.filter(p => p.alive && p.name !== v.you.name && p.name !== v.mafiaPartner).map(p => p.name))}
         <button class="btn" id="mp-confirm" ${mpSelection ? "" : "disabled"}>${mpSelection ? "Eliminate " + esc(mpSelection) : "Pick someone first"}</button>`;
@@ -752,9 +787,31 @@ function mpRenderNight(v){
       ${mpForceBtn(v, "Host: continue anyway" + (v.night.waiting ? " (waiting on " + v.night.waiting + ")" : ""))}
     </div>`;
   mpWirePicks();
-  const actionByRole = { Mafia: "mafiaPick", Doctor: "doctorPick", Police: "policePick" };
+  const actionByRole = { Mafia: "mafiaPick", Godfather: "mafiaPick", Doctor: "doctorPick", Police: "policePick" };
   mpOn("mp-confirm", () => { if(mpSelection) mpSendAction(actionByRole[v.you.role], mpSelection); });
   mpOn("mp-ack", () => mpSendAction("policeAck"));
+  mpOn("mp-force", () => mpSendAction("force"));
+}
+
+function mpRenderHunter(v){
+  const a = v.announcement || { title: "The Hunter is down", detail: "" };
+  const iAmHunter = v.you.role === "Hunter" && !v.you.alive;
+  app.innerHTML = `
+    <div class="card center" style="margin-top:24px">
+      <span class="pill">🏹 Hunter's shot</span> ${mpYouPill(v)}
+      <h2>${esc(a.title)}</h2>
+      <p>${a.detail}</p>
+      ${iAmHunter
+        ? `<h2>🏹 Take someone down with you</h2>
+           <p class="muted">Choose 1 player to eliminate. This is your last move.</p>
+           ${mpPickGrid(v.players.filter(p => p.alive).map(p => p.name))}
+           <button class="btn" id="mp-confirm" ${mpSelection ? "" : "disabled"}>${mpSelection ? "Shoot " + esc(mpSelection) + " 🏹" : "Pick someone first"}</button>`
+        : `<div class="big-emoji">🏹</div>
+           <p class="muted">The Hunter is choosing who to take down…</p>`}
+      ${mpForceBtn(v, "Host: skip the Hunter's shot")}
+    </div>`;
+  mpWirePicks();
+  mpOn("mp-confirm", () => { if(mpSelection) mpSendAction("hunterShoot", mpSelection); });
   mpOn("mp-force", () => mpSendAction("force"));
 }
 
@@ -854,12 +911,14 @@ function mpRenderVoteResult(v){
 
 function mpRenderGameOver(v){
   const townWon = v.winner === "Town";
+  const jesterWon = v.winner === "Jester";
   const count = v.players.length;
   const allConnected = v.players.every(p => p.connected);
   app.innerHTML = `
     <div class="card center" style="margin-top:24px">
-      <div class="big-emoji">${townWon ? "🎉" : "🕴️"}</div>
-      <h2>${townWon ? "Town wins!" : "Mafia wins!"}</h2>
+      <div class="big-emoji">${jesterWon ? "🃏" : townWon ? "🎉" : "🕴️"}</div>
+      <h2>${jesterWon ? "Jester wins!" : townWon ? "Town wins!" : "Mafia wins!"}</h2>
+      ${jesterWon ? `<p class="muted">The town voted out the Jester — exactly what they wanted.</p>` : ""}
       ${v.announcement ? `<p>${esc(v.announcement.title)} — ${v.announcement.detail}</p>` : ""}
     </div>
     <div class="card">
